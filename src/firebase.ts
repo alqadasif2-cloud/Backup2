@@ -2,8 +2,10 @@ import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   User,
+  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -133,6 +135,31 @@ export function saveUsername(username: string): string {
 export function displayUsernameOf(user: User | null): string {
   if (!user) return getSavedUsername();
   return getSavedUsername() || user.displayName || user.email?.split('@')[0] || user.uid;
+}
+
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+}
+
+export function usernameToEmail(username: string): string {
+  const clean = normalizeUsername(username);
+  if (!clean) {
+    throw new Error('اسم المستخدم يجب أن يحتوي على أحرف أو أرقام إنجليزية');
+  }
+  return `${clean}@backup.app`;
+}
+
+export async function signInWithUsernamePassword(
+  username: string,
+  password: string,
+  createAccount = false
+): Promise<User> {
+  const email = usernameToEmail(username);
+  const res = createAccount
+    ? await createUserWithEmailAndPassword(auth, email, password)
+    : await signInWithEmailAndPassword(auth, email, password);
+  saveUsername(username.trim());
+  return res.user;
 }
 
 export async function signInWithGoogle(): Promise<User> {
@@ -411,3 +438,4 @@ export async function clearUserBackup(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, metaPath);
   }
 }
+

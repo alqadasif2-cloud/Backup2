@@ -247,8 +247,17 @@ fun Section(section: String, title: String) {
             Text("${filtered.size} عنصر", Modifier.weight(1f), fontSize = 13.sp, color = Color.Gray)
             TextButton(onClick = { saver.launch("$section.txt") }, enabled = Engine.ready) { Text("حفظ كملف TXT") }
         }
+        if (!Engine.errorMsg.isNullOrBlank()) {
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2))
+            ) {
+                Text(Engine.errorMsg!!, Modifier.padding(12.dp), fontSize = 12.sp, color = Color(0xFFB91C1C), lineHeight = 18.sp)
+            }
+        }
         if (!Engine.ready) {
-            EmptyBox("بانتظار النسخة الأولى من هاتفك...\nثبّت التطبيق الأول وسجّل الدخول بنفس الحساب.")
+            EmptyBox("متصل بحسابك • بانتظار النسخة الأولى من التطبيق 1...")
         } else if (rows.isEmpty()) {
             EmptyBox("لا توجد بيانات")
         } else {

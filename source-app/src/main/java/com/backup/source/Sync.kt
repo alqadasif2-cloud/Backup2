@@ -8,9 +8,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
 /**
- * 1) النسخة الأولى: ملفات TXT (أسطر بتواريخها وأوقاتها) تُرفع كقطع نصية إلى Firestore.
- * 2) بعدها: كل عنصر جديد يُرسل منفرداً في المجموعة updates والتطبيق الثاني يضيفه للملفات.
- * التقدّم لا يُحفظ إلا بعد نجاح الرفع، فلا يضيع شيء عند انقطاع الإنترنت.
+ * 1) النسخة الأولى: ملفات TXT تُرفع كقطع نصية إلى Firestore تحت users/{uid}/...
+ * 2) بعدها: كل عنصر جديد يُرسل منفرداً في updates والتطبيق الثاني يقرأه من نفس الحساب.
  */
 object Sync {
     private const val CHUNK_CHARS = 200_000
@@ -27,10 +26,16 @@ object Sync {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val p = c.getSharedPreferences("sync", Context.MODE_PRIVATE)
         val permitted = SECTIONS.filter { DeviceReader.hasPerm(c, it) }
-        if (permitted.isEmpty()) return
+        if (permitted.isEmpty()) {
+            AuthHelper.setLastError(c, null)
+            return
+        }
         val inited = p.getStringSet("${uid}_inits", emptySet()) ?: emptySet()
-        if (p.getLong("${uid}_epoch", 0L) == 0L || permitted.any { it !in inited }) initial(c, uid, p, permitted)
+        if (p.getLong("${uid}_epoch", 0L) == 0L || permitted.any { it !in inited }) {
+            initial(c, uid, p, permitted)
+        }
         updates(c, uid, p, permitted)
+        AuthHelper.setLastError(c, null)
     }
 
     private suspend fun initial(c: Context, uid: String, p: SharedPreferences, permitted: List<String>) {

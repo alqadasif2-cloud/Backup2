@@ -12,7 +12,8 @@ class SyncWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             .edit().putLong("last_ok", System.currentTimeMillis()).apply()
         Result.success()
     } catch (e: Exception) {
-        Result.retry() // يعيد المحاولة تلقائياً حين يتوفر الإنترنت
+        AuthHelper.setLastError(applicationContext, e.message ?: "تعذرت المزامنة، ستتم إعادة المحاولة")
+        Result.retry()
     }
 }
 

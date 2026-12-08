@@ -39,21 +39,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    var username by remember { mutableStateOf(AccountPrefs.getUsername(ctx)) }
-    var editingName by remember { mutableStateOf(false) }
+    var user by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser) }
 
-    Viewer(
-        username = username,
-        onEditUsername = { editingName = true }
-    )
-
-    if (editingName) {
-        UsernameDialog(
-            current = username,
-            onDismiss = { editingName = false },
-            onSave = { next ->
-                username = AccountPrefs.setUsername(ctx, next)
-                editingName = false
+    if (user == null) {
+        LoginScreen(ctx) {
+            user = FirebaseAuth.getInstance().currentUser
+        }
+    } else {
+        Viewer(
+            username = AuthHelper.getSavedUsername(ctx),
+            onLogout = {
+                Engine.stop()
+                Engine.wipe(ctx)
+                FirebaseAuth.getInstance().signOut()
+                user = null
             }
         )
     }
@@ -67,7 +66,7 @@ val TABS = listOf(
 )
 
 @Composable
-fun Viewer(username: String, onEditUsername: () -> Unit) {
+fun Viewer(username: String, onLogout: () -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
@@ -76,7 +75,7 @@ fun Viewer(username: String, onEditUsername: () -> Unit) {
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { Header(username, onEditUsername) },
+        topBar = { Header(username, onLogout) },
         bottomBar = {
             NavigationBar {
                 TABS.forEachIndexed { i, t ->
@@ -94,14 +93,14 @@ fun Viewer(username: String, onEditUsername: () -> Unit) {
 }
 
 @Composable
-fun Header(username: String, onEditUsername: () -> Unit) {
+fun Header(username: String, onLogout: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.primary, shadowElevation = 4.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("النسخ الاحتياطية • $username", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text("النسخ الاحتياطية • $username", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(Engine.status, color = Color(0xCCFFFFFF), fontSize = 12.sp)
             }
-            TextButton(onClick = onEditUsername) { Text("المستخدم", color = Color.White) }
+            TextButton(onClick = onLogout) { Text("خروج", color = Color.White) }
         }
     }
 }

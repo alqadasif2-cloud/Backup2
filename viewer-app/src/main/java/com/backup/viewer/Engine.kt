@@ -27,15 +27,14 @@ const val CONTACTS = "contacts"
 val SECTIONS = listOf(SMS, CALLS, CONTACTS)
 
 /**
- * يحافظ على ثلاثة ملفات TXT محلية (sms/calls/contacts):
- *  - النسخة الأولى تُنزَّل من قطع النصوص في Firestore،
- *  - ثم يُضاف كل تحديث جديد (سطر واحد) إلى نهاية الملف المناسب.
- * الواجهة تقرأ الملفات وتعرضها وتتحدث عند تغيّر version.
+ * يستمع إلى users/{uid}/meta/state و files و updates في Firestore مباشرة
+ * فور تسجيل الدخول بنفس حساب المستخدم في التطبيق رقم 1.
  */
 object Engine {
     var version by mutableIntStateOf(0)
     var status by mutableStateOf("جارٍ الاتصال...")
     var ready by mutableStateOf(false)
+    var errorMsg by mutableStateOf<String?>(null)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -69,19 +68,25 @@ object Engine {
         val uid = FirebaseAuth.getInstance().currentUser?.uid
         if (uid == null) {
             ready = false
-            status = "الوضع المحلي • يتطلب ربط المصادقة السحابية"
+            status = "يرجى تسجيل الدخول"
             return
         }
+        errorMsg = null
         val p = prefs(app)
         if (p.getString("uid", null) != uid) {
             wipe(app)
             prefs(app).edit().putString("uid", uid).apply()
         }
         ready = prefs(app).getLong("epoch", 0L) != 0L
-        status = if (ready) "جارٍ التحديث..." else "بانتظار النسخة الأولى من الهاتف..."
+        status = if (ready) "جارٍ التحديث..." else "متصل • بانتظار النسخة الأولى من التطبيق 1..."
         val db = firestore()
         metaReg = db.collection("users").document(uid).collection("meta").document("state")
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    errorMsg = err.message ?: "تعذرت القراءة من Firestore"
+                    status = "تعذر الاتصال"
+                    return@addSnapshotListener
+                }
                 val epoch = snap?.getLong("epoch") ?: return@addSnapshotListener
                 val raw = snap.get("parts") as? Map<*, *> ?: emptyMap<Any, Any>()
                 val parts = HashMap<String, Int>()

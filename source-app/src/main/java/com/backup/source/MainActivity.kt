@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
 }
 
 fun startAll(c: Context) {
+    if (FirebaseAuth.getInstance().currentUser == null) return
     if (SECTIONS.none { DeviceReader.hasPerm(c, it) }) return
     ContextCompat.startForegroundService(c, Intent(c, WatcherService::class.java))
     Scheduler.periodic(c)
@@ -60,42 +61,44 @@ fun startAll(c: Context) {
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    var username by remember { mutableStateOf(AccountPrefs.getUsername(ctx)) }
-    var editingName by remember { mutableStateOf(false) }
+    var user by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser) }
 
-    Home(
-        username = username,
-        onEditUsername = { editingName = true }
-    )
-
-    if (editingName) {
-        UsernameDialog(
-            current = username,
-            onDismiss = { editingName = false },
-            onSave = { next ->
-                username = AccountPrefs.setUsername(ctx, next)
-                editingName = false
+    if (user == null) {
+        LoginScreen(ctx) {
+            user = FirebaseAuth.getInstance().currentUser
+        }
+    } else {
+        Home(
+            username = AuthHelper.getSavedUsername(ctx),
+            onLogout = {
+                Scheduler.cancelAll(ctx)
+                ctx.stopService(Intent(ctx, WatcherService::class.java))
+                FirebaseAuth.getInstance().signOut()
+                user = null
             }
         )
     }
 }
 
 @Composable
-fun Home(username: String, onEditUsername: () -> Unit) {
+fun Home(username: String, onLogout: () -> Unit) {
     val ctx = LocalContext.current
     var perms by remember { mutableStateOf("") }
     var syncInfo by remember { mutableStateOf("") }
+    var lastError by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         perms = SECTIONS.joinToString("\n") {
             val n = when (it) { SMS -> "الرسائل"; CALLS -> "سجل المكالمات"; else -> "جهات الاتصال" }
             n + ": " + if (DeviceReader.hasPerm(ctx, it)) "مسموح ✔" else "غير مسموح ✘"
         }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        lastError = AuthHelper.getLastError(ctx)
+
         val p = ctx.getSharedPreferences("sync", Context.MODE_PRIVATE)
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: username
-        val first = if (p.getLong(uid + "_epoch", 0L) != 0L) "تمت ✔" else "قيد الانتظار"
+        val first = if (uid.isNotEmpty() && p.getLong("${uid}_epoch", 0L) != 0L) "تمت ✔" else "قيد الانتظار"
         val last = p.getLong("last_ok", 0L)
-        syncInfo = "النسخة الأولى: $first\nآخر مزامنة ناجحة: " + if (last == 0L) "—" else DeviceReader.stamp(last)
+        syncInfo = "متصل بالحساب: $username\nالنسخة الأولى: $first\nآخر مزامنة ناجحة: " + if (last == 0L) "—" else DeviceReader.stamp(last)
     }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -149,8 +152,11 @@ fun Home(username: String, onEditUsername: () -> Unit) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("حالة المزامنة", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFF0F172A))
                 Text(syncInfo, fontSize = 13.sp, color = Color(0xFF334155), lineHeight = 20.sp)
+                if (!lastError.isNullOrBlank()) {
+                    Text(lastError!!, fontSize = 12.sp, color = Color(0xFFDC2626), lineHeight = 18.sp)
+                }
                 Text(
-                    "التطبيق يعمل في الخلفية ويرسل أي رسالة أو مكالمة أو جهة اتصال جديدة. عند انقطاع الإنترنت يحتفظ بالتغييرات ويرفعها لاحقاً.",
+                    "التطبيق يعمل في الخلفية ويرسل أي رسالة أو مكالمة أو جهة اتصال جديدة مباشرة إلى حسابك.",
                     fontSize = 12.sp,
                     color = Color(0xFF64748B),
                     lineHeight = 18.sp
@@ -160,9 +166,6 @@ fun Home(username: String, onEditUsername: () -> Unit) {
         Button(onClick = { startAll(ctx) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
             Text("مزامنة الآن")
         }
-        OutlinedButton(onClick = onEditUsername, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-            Text("تعديل اسم المستخدم")
-        }
         OutlinedButton(
             onClick = {
                 try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
@@ -171,6 +174,9 @@ fun Home(username: String, onEditUsername: () -> Unit) {
             shape = RoundedCornerShape(12.dp)
         ) {
             Text("استثناء من توفير البطارية (يُنصح به)")
+        }
+        OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Text("تسجيل الخروج")
         }
     }
 }

@@ -21,6 +21,7 @@ import {
   pushIncrementalUpdate,
   saveUsername,
   signInWithGoogle,
+  signInWithUsernamePassword,
   signOutFirebase,
   subscribeAuth,
   subscribeBackupMeta,
@@ -60,6 +61,8 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [username, setUsername] = useState<string>(() => getSavedUsername());
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
 
   const [metaState, setMetaState] = useState<MetaStateDoc | null>(null);
   const [initialFileRecords, setInitialFileRecords] = useState<BackupRecord[]>([]);
@@ -122,7 +125,7 @@ export default function App() {
   // Subscribe to Firestore meta/state when authenticated
   useEffect(() => {
     if (!authReady || !uid) return;
-    const unsub = subscribeBackupMeta(
+    return subscribeBackupMeta(
       uid,
       (meta) => {
         setMetaState(meta);
@@ -136,7 +139,6 @@ export default function App() {
       },
       (err) => setAsyncError(err)
     );
-    return unsub;
   }, [authReady, uid]);
 
   const activeEpoch = metaState?.epoch ?? 0;
@@ -177,7 +179,7 @@ export default function App() {
   // Subscribe to incremental updates in Firestore for activeEpoch
   useEffect(() => {
     if (!authReady || !uid || activeEpoch <= 0) return;
-    const unsub = subscribeBackupUpdates(
+    return subscribeBackupUpdates(
       uid,
       activeEpoch,
       (recs) => {
@@ -186,7 +188,6 @@ export default function App() {
       },
       (err) => setAsyncError(err)
     );
-    return unsub;
   }, [authReady, uid, activeEpoch]);
 
   const activeRecords = useMemo(
@@ -217,7 +218,35 @@ export default function App() {
 
   const handleLogout = async () => {
     await signOutFirebase();
-    showToast(`تم فصل السحابة — التطبيق مستمر محلياً باسم ${username}`);
+    showToast(`تم تسجيل الخروج من السحابة — التطبيق مستمر محلياً باسم ${username}`);
+  };
+
+  const handlePasswordAuth = async (createAccount: boolean) => {
+    const u = loginUsername.trim();
+    if (!u) {
+      showToast('أدخل اسم المستخدم');
+      return;
+    }
+    if (loginPassword.length < 6) {
+      showToast('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await signInWithUsernamePassword(u, loginPassword, createAccount);
+      setUsername(u);
+      setLoginPassword('');
+      showToast(createAccount ? `تم إنشاء الحساب (${u}) والربط بـ Firebase` : `تم تسجيل الدخول (${u})`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تسجيل الدخول';
+      if (msg.includes('operation-not-allowed')) {
+        showToast('يرجى تفعيل Email/Password في Firebase Console أولاً');
+      } else {
+        showToast(msg);
+      }
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleTogglePermission = (key: keyof PermissionsState) => {
@@ -510,10 +539,61 @@ export default function App() {
               <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base">
                 {user
                   ? epochReady
-                    ? 'التطبيقان متصلان الآن بقاعدة Firestore الخاصة بك. أي حدث ترسله من المرسل يُحفظ في السحابة ويصل لحظياً إلى العارض.'
-                    : 'تم الربط بنجاح. اضغط "رفع النسخة الأولية الآن" في التطبيق الأول لإنشاء النسخة الأولى في Firestore.'
-                  : `يعمل التطبيقان مباشرة باسم المستخدم الافتراضي (${username}) دون الحاجة لبريد إلكتروني أو كلمة مرور، ويمكنك ربط حساب Google اختيارياً للمزامنة السحابية.`}
+                    ? `التطبيقان متصلان الآن بحساب (${username}) في Firestore. أي حدث يُرفع من الهاتف يصل لحظياً إلى العارض والويب.`
+                    : `تم الدخول بحساب (${username}). اضغط "رفع النسخة الأولية الآن" أو ابدأ المزامنة من الهاتف.`
+                  : 'سجّل الدخول أو أنشئ حسابًا باسم مستخدم وكلمة مرور لربط الهاتف الأول والثاني والويب مباشرة بنفس الحساب.'}
               </p>
+
+              {/* Username & Password Login Bar */}
+              {!user ? (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={loginUsername}
+                    onChange={(e) => setLoginUsername(e.target.value)}
+                    placeholder="اسم المستخدم"
+                    className="w-40 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-blue-500"
+                  />
+                  <input
+                    type="password"
+                    dir="ltr"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="كلمة المرور"
+                    className="w-40 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handlePasswordAuth(false)}
+                    className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    تسجيل الدخول
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handlePasswordAuth(true)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    إنشاء حساب
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <span className="rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                    متصل بالحساب: {user.email?.split('@')[0] || username}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                  >
+                    تسجيل الخروج
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Simulator Toolbar */}
