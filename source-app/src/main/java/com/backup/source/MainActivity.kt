@@ -45,21 +45,28 @@ fun startAll(c: Context) {
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    var loggedIn by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser != null) }
-    if (!loggedIn) {
-        AuthScreen { loggedIn = true }
-    } else {
-        Home(onLogout = {
-            ctx.stopService(Intent(ctx, WatcherService::class.java))
-            Scheduler.cancelAll(ctx)
-            FirebaseAuth.getInstance().signOut()
-            loggedIn = false
-        })
+    var username by remember { mutableStateOf(AccountPrefs.getUsername(ctx)) }
+    var editingName by remember { mutableStateOf(false) }
+
+    Home(
+        username = username,
+        onEditUsername = { editingName = true }
+    )
+
+    if (editingName) {
+        UsernameDialog(
+            current = username,
+            onDismiss = { editingName = false },
+            onSave = { next ->
+                username = AccountPrefs.setUsername(ctx, next)
+                editingName = false
+            }
+        )
     }
 }
 
 @Composable
-fun Home(onLogout: () -> Unit) {
+fun Home(username: String, onEditUsername: () -> Unit) {
     val ctx = LocalContext.current
     var perms by remember { mutableStateOf("") }
     var syncInfo by remember { mutableStateOf("") }
@@ -70,8 +77,8 @@ fun Home(onLogout: () -> Unit) {
             n + ": " + if (DeviceReader.hasPerm(ctx, it)) "مسموح ✔" else "غير مسموح ✘"
         }
         val p = ctx.getSharedPreferences("sync", Context.MODE_PRIVATE)
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
-        val first = if (p.getLong(uid + "_epoch", 0L) != 0L) "تمت ✔" else "قيد الانتظار (تحتاج إنترنت)"
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: username
+        val first = if (p.getLong(uid + "_epoch", 0L) != 0L) "تمت ✔" else "قيد الانتظار"
         val last = p.getLong("last_ok", 0L)
         syncInfo = "النسخة الأولى: $first\nآخر مزامنة ناجحة: " + if (last == 0L) "—" else DeviceReader.stamp(last)
     }
@@ -93,14 +100,14 @@ fun Home(onLogout: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("النسخ الاحتياطي", style = MaterialTheme.typography.headlineMedium)
-        Text("الحساب: " + (FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@") ?: ""))
+        Text("اسم المستخدم: $username")
         Text(perms)
         Text(syncInfo)
         Text("التطبيق يعمل في الخلفية ويرسل أي رسالة أو مكالمة أو جهة اتصال جديدة. عند انقطاع الإنترنت يحتفظ بالتغييرات ويرفعها لاحقاً.")
         Button(onClick = { startAll(ctx) }) { Text("مزامنة الآن") }
+        OutlinedButton(onClick = onEditUsername) { Text("تعديل اسم المستخدم") }
         OutlinedButton(onClick = {
             try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
         }) { Text("استثناء من توفير البطارية (يُنصح به)") }
-        OutlinedButton(onClick = onLogout) { Text("تسجيل الخروج") }
     }
 }

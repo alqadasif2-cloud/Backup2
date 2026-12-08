@@ -60,10 +60,18 @@ object Engine {
         curEpoch = 0L
     }
 
+    private fun firestore(): FirebaseFirestore =
+        FirebaseFirestore.getInstance(BuildConfig.FIRESTORE_DB_ID)
+
     fun start(c: Context) {
         stop()
         val app = c.applicationContext
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (uid == null) {
+            ready = false
+            status = "الوضع المحلي • يتطلب ربط المصادقة السحابية"
+            return
+        }
         val p = prefs(app)
         if (p.getString("uid", null) != uid) {
             wipe(app)
@@ -71,7 +79,7 @@ object Engine {
         }
         ready = prefs(app).getLong("epoch", 0L) != 0L
         status = if (ready) "جارٍ التحديث..." else "بانتظار النسخة الأولى من الهاتف..."
-        val db = FirebaseFirestore.getInstance()
+        val db = firestore()
         metaReg = db.collection("users").document(uid).collection("meta").document("state")
             .addSnapshotListener { snap, _ ->
                 val epoch = snap?.getLong("epoch") ?: return@addSnapshotListener
@@ -87,7 +95,7 @@ object Engine {
         if (p.getLong("epoch", 0L) != epoch) {
             status = "جارٍ تنزيل النسخة الأولى..."
             try {
-                val files = FirebaseFirestore.getInstance().collection("users").document(uid).collection("files")
+                val files = firestore().collection("users").document(uid).collection("files")
                 for (s in SECTIONS) {
                     val tmp = File(c.cacheDir, "$s.dl")
                     tmp.writeText("")
@@ -118,8 +126,8 @@ object Engine {
 
     private fun attachUpdates(c: Context, uid: String, epoch: Long) {
         updReg?.remove()
-        updReg = FirebaseFirestore.getInstance().collection("users").document(uid).collection("updates")
-            .whereEqualTo("epoch", epoch)
+        updReg = firestore().collection("users").document(uid).collection("updates")
+            .whereEqualTo("uid", uid)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
                 val docs = snap.documents.mapNotNull { d -> d.data?.let { m -> Pair(d.id, m) } }

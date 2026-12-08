@@ -2,13 +2,10 @@ import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   User,
-  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  updateProfile,
 } from 'firebase/auth';
 import {
   Unsubscribe,
@@ -109,62 +106,33 @@ export function subscribeAuth(callback: (user: User | null) => void): Unsubscrib
   return onAuthStateChanged(auth, callback);
 }
 
-export function emailOfUsername(username: string): string {
-  return `${username.trim().toLowerCase()}@backup.app`;
+export const DEFAULT_USERNAME = 'eslam';
+const USERNAME_STORAGE_KEY = 'backup_single_username';
+
+export function getSavedUsername(): string {
+  try {
+    const saved = window.localStorage.getItem(USERNAME_STORAGE_KEY)?.trim();
+    if (saved) return saved;
+    window.localStorage.setItem(USERNAME_STORAGE_KEY, DEFAULT_USERNAME);
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_USERNAME;
+}
+
+export function saveUsername(username: string): string {
+  const clean = username.trim() || DEFAULT_USERNAME;
+  try {
+    window.localStorage.setItem(USERNAME_STORAGE_KEY, clean);
+  } catch {
+    // Ignore storage errors
+  }
+  return clean;
 }
 
 export function displayUsernameOf(user: User | null): string {
-  if (!user) return '';
-  if (user.email?.endsWith('@backup.app')) {
-    return user.email.slice(0, -'@backup.app'.length);
-  }
-  return user.displayName || user.email?.split('@')[0] || user.uid;
-}
-
-function mapAuthError(err: unknown): Error {
-  const code = (err as { code?: string })?.code || '';
-  switch (code) {
-    case 'auth/operation-not-allowed':
-      return new Error(
-        'ميزة Email/Password غير مفعّلة في Firebase Console. فعّلها من Authentication > Sign-in method.'
-      );
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return new Error('اسم المستخدم أو كلمة المرور غير صحيحة');
-    case 'auth/email-already-in-use':
-      return new Error('اسم المستخدم مستخدم مسبقاً');
-    case 'auth/weak-password':
-      return new Error('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
-    case 'auth/too-many-requests':
-      return new Error('محاولات كثيرة، يرجى الانتظار قليلاً');
-    default:
-      return new Error(err instanceof Error ? err.message : 'فشلت عملية تسجيل الدخول');
-  }
-}
-
-export async function signInWithUsername(username: string, password: string): Promise<User> {
-  try {
-    const res = await signInWithEmailAndPassword(auth, emailOfUsername(username), password);
-    return res.user;
-  } catch (err) {
-    throw mapAuthError(err);
-  }
-}
-
-export async function registerWithUsername(username: string, password: string): Promise<User> {
-  const cleanUser = username.trim().toLowerCase();
-  try {
-    const res = await createUserWithEmailAndPassword(auth, emailOfUsername(cleanUser), password);
-    try {
-      await updateProfile(res.user, { displayName: cleanUser });
-    } catch {
-      // Optional display name update
-    }
-    return res.user;
-  } catch (err) {
-    throw mapAuthError(err);
-  }
+  if (!user) return getSavedUsername();
+  return getSavedUsername() || user.displayName || user.email?.split('@')[0] || user.uid;
 }
 
 export async function signInWithGoogle(): Promise<User> {

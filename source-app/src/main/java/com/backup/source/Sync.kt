@@ -3,6 +3,7 @@ package com.backup.source
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
@@ -14,7 +15,13 @@ import kotlinx.coroutines.tasks.await
 object Sync {
     private const val CHUNK_CHARS = 200_000
 
+    private fun firestore(): FirebaseFirestore =
+        FirebaseFirestore.getInstance(BuildConfig.FIRESTORE_DB_ID)
+
     private fun title(s: String) = when (s) { SMS -> "الرسائل"; CALLS -> "سجل المكالمات"; else -> "جهات الاتصال" }
+
+    private fun safeIdPart(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifEmpty { "0" }.take(64)
 
     suspend fun run(c: Context) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
@@ -27,16 +34,24 @@ object Sync {
     }
 
     private suspend fun initial(c: Context, uid: String, p: SharedPreferences, permitted: List<String>) {
-        val epoch = System.currentTimeMillis()
-        val db = FirebaseFirestore.getInstance()
+        val prevEpoch = p.getLong("${uid}_epoch", 0L)
+        val epoch = (prevEpoch + 1L).coerceIn(1L, 1_000_000L)
+        val db = firestore()
         val files = db.collection("users").document(uid).collection("files")
         val edit = p.edit()
         val parts = HashMap<String, Long>()
         for (s in SECTIONS) {
             var idx = 0
-            val sb = StringBuilder("# ${title(s)} - نسخة أولى بتاريخ ${DeviceReader.stamp(epoch)}\n")
+            val sb = StringBuilder("# ${title(s)} - نسخة أولى بتاريخ ${DeviceReader.stamp(System.currentTimeMillis())}\n")
             suspend fun flush() {
-                val doc = hashMapOf<String, Any>("epoch" to epoch, "section" to s, "idx" to idx, "text" to sb.toString())
+                val doc = hashMapOf<String, Any>(
+                    "uid" to uid,
+                    "epoch" to epoch,
+                    "section" to s,
+                    "partIndex" to idx,
+                    "text" to sb.toString().take(900_000),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
                 files.document("${epoch}_${s}_$idx").set(doc).await()
                 idx++
                 sb.setLength(0)
@@ -56,17 +71,22 @@ object Sync {
                 if (s == CONTACTS) edit.putStringSet("${uid}_done_$s", done) else edit.putLong("${uid}_last_$s", last)
             }
             flush()
-            parts[s] = idx.toLong()
+            parts[s] = idx.toLong().coerceIn(0L, 50L)
         }
-        val meta = hashMapOf<String, Any>("epoch" to epoch, "parts" to parts)
+        val meta = hashMapOf<String, Any>(
+            "uid" to uid,
+            "epoch" to epoch,
+            "parts" to parts,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
         db.collection("users").document(uid).collection("meta").document("state").set(meta).await()
         edit.putLong("${uid}_epoch", epoch).putStringSet("${uid}_inits", permitted.toSet()).apply()
     }
 
     private suspend fun updates(c: Context, uid: String, p: SharedPreferences, permitted: List<String>) {
         val epoch = p.getLong("${uid}_epoch", 0L)
-        if (epoch == 0L) return
-        val db = FirebaseFirestore.getInstance()
+        if (epoch <= 0L) return
+        val db = firestore()
         val col = db.collection("users").document(uid).collection("updates")
         for (s in permitted) {
             val doneKey = "${uid}_done_$s"
@@ -82,10 +102,15 @@ object Sync {
                 val b = db.batch()
                 for (item in chunk) {
                     val doc = hashMapOf<String, Any>(
-                        "epoch" to epoch, "section" to s, "itemId" to item.id,
-                        "line" to item.line, "ts" to (if (item.date > 0L) item.date else now)
+                        "uid" to uid,
+                        "epoch" to epoch,
+                        "section" to s,
+                        "line" to item.line.take(4096),
+                        "ts" to (if (item.date > 0L) item.date else now),
+                        "createdAt" to FieldValue.serverTimestamp()
                     )
-                    b.set(col.document("${epoch}_${s}_${item.id}"), doc)
+                    val docId = "${epoch}_${s}_${safeIdPart(item.id)}".take(128)
+                    b.set(col.document(docId), doc)
                 }
                 b.commit().await()
                 if (s == CONTACTS) {

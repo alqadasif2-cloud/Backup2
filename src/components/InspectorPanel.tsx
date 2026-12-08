@@ -7,6 +7,7 @@ interface InspectorPanelProps {
   records: BackupRecord[];
   pendingUpdates: PendingUpdate[];
   uid: string | null;
+  username?: string;
   epoch: number;
   engineReady: boolean;
   updatesCount: number;
@@ -19,6 +20,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   records,
   pendingUpdates,
   uid,
+  username,
   epoch,
   engineReady,
   updatesCount,
@@ -68,7 +70,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const smsCount = records.filter((r) => r.section === 'sms').length;
   const contactsCount = records.filter((r) => r.section === 'contacts').length;
 
-  const uidDisplay = uid || 'بانتظار تسجيل الدخول';
+  const uidDisplay = uid || `${username || 'eslam'} (محلي)`;
 
   return (
     <div className="space-y-12">

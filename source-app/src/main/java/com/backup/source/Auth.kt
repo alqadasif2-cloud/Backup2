@@ -1,48 +1,60 @@
 package com.backup.source
 
+import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.google.firebase.auth.FirebaseAuth
 
-/** اسم المستخدم يتحول داخلياً إلى بريد وهمي لأن Firebase Auth يتطلب بريداً. */
-fun emailOf(u: String) = "${u.trim().lowercase()}@backup.app"
+/** حفظ اسم مستخدم واحد فقط محلياً (الافتراضي eslam) دون الحاجة لبريد إلكتروني أو كلمة مرور. */
+object AccountPrefs {
+    private const val PREFS = "account_prefs"
+    private const val KEY_USERNAME = "username"
+
+    fun getUsername(c: Context): String {
+        val saved = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_USERNAME, null)
+            ?.trim()
+        if (!saved.isNullOrEmpty()) return saved
+        val def = BuildConfig.DEFAULT_USER.ifBlank { "eslam" }
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_USERNAME, def)
+            .apply()
+        return def
+    }
+
+    fun setUsername(c: Context, username: String): String {
+        val clean = username.trim().ifEmpty { BuildConfig.DEFAULT_USER.ifBlank { "eslam" } }
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_USERNAME, clean)
+            .apply()
+        return clean
+    }
+}
 
 @Composable
-fun AuthScreen(onDone: () -> Unit) {
-    var user by remember { mutableStateOf("") }
-    var pass by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-
-    fun go(create: Boolean) {
-        val u = user.trim().lowercase()
-        if (!Regex("^[a-z0-9._-]{3,30}$").matches(u)) { msg = "اسم المستخدم: 3-30 حرفاً إنجليزياً أو أرقاماً أو . _ -"; return }
-        if (pass.length < 6) { msg = "كلمة المرور 6 أحرف على الأقل"; return }
-        busy = true; msg = ""
-        val a = FirebaseAuth.getInstance()
-        val t = if (create) a.createUserWithEmailAndPassword(emailOf(u), pass) else a.signInWithEmailAndPassword(emailOf(u), pass)
-        t.addOnCompleteListener {
-            busy = false
-            if (it.isSuccessful) onDone() else msg = "فشلت العملية: " + (it.exception?.localizedMessage ?: "")
+fun UsernameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var value by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("اسم المستخدم") },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = { Text("اسم المستخدم") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onSave(value) }) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
-    }
-
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("تسجيل الدخول", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(user, { user = it }, label = { Text("اسم المستخدم") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(pass, { pass = it }, label = { Text("كلمة المرور") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { go(false) }, enabled = !busy) { Text("دخول") }
-            OutlinedButton(onClick = { go(true) }, enabled = !busy) { Text("إنشاء حساب") }
-        }
-        if (msg.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Text(msg, color = MaterialTheme.colorScheme.error) }
-    }
+    )
 }

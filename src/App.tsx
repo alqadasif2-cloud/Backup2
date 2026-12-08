@@ -14,15 +14,13 @@ import { SourcePhone } from './components/SourcePhone';
 import { ViewerPhone } from './components/ViewerPhone';
 import { createInitialRecords } from './data/initialRecords';
 import {
-  FIREBASE_PROJECT_INFO,
   MetaStateDoc,
   clearUserBackup,
-  displayUsernameOf,
+  getSavedUsername,
   loadInitialFilesForEpoch,
   pushIncrementalUpdate,
-  registerWithUsername,
+  saveUsername,
   signInWithGoogle,
-  signInWithUsername,
   signOutFirebase,
   subscribeAuth,
   subscribeBackupMeta,
@@ -61,10 +59,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [username, setUsername] = useState<string>(() => getSavedUsername());
 
   const [metaState, setMetaState] = useState<MetaStateDoc | null>(null);
   const [initialFileRecords, setInitialFileRecords] = useState<BackupRecord[]>([]);
   const [liveUpdateRecords, setLiveUpdateRecords] = useState<BackupRecord[]>([]);
+  const [localRecords, setLocalRecords] = useState<BackupRecord[]>(() => createInitialRecords());
   const [loadedEpochKey, setLoadedEpochKey] = useState<string>('');
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
@@ -189,33 +189,26 @@ export default function App() {
     return unsub;
   }, [authReady, uid, activeEpoch]);
 
-  const cloudRecords = useMemo(
-    () => [...initialFileRecords, ...liveUpdateRecords],
-    [initialFileRecords, liveUpdateRecords]
+  const activeRecords = useMemo(
+    () => (uid ? [...initialFileRecords, ...liveUpdateRecords] : localRecords),
+    [uid, initialFileRecords, liveUpdateRecords, localRecords]
   );
 
-  const epochReady = Boolean(uid && metaState && metaState.epoch > 0);
+  const epochReady = uid ? Boolean(metaState && metaState.epoch > 0) : true;
 
-  const handleUsernameAuth = async (usernameInput: string, passwordInput: string, create: boolean) => {
-    setAuthBusy(true);
-    try {
-      const signedUser = create
-        ? await registerWithUsername(usernameInput, passwordInput)
-        : await signInWithUsername(usernameInput, passwordInput);
-      const name = displayUsernameOf(signedUser);
-      showToast(create ? `تم إنشاء الحساب والدخول (${name})` : `تم تسجيل الدخول (${name})`);
-    } finally {
-      setAuthBusy(false);
-    }
+  const handleUpdateUsername = (next: string) => {
+    const saved = saveUsername(next);
+    setUsername(saved);
+    showToast(`تم حفظ اسم المستخدم: ${saved}`);
   };
 
   const handleGoogleLogin = async () => {
     setAuthBusy(true);
     try {
       const signedUser = await signInWithGoogle();
-      showToast(`تم الاتصال بحساب ${signedUser.displayName || signedUser.email || 'Google'}`);
+      showToast(`تم ربط المزامنة السحابية (${signedUser.displayName || signedUser.email || 'Google'})`);
     } catch (err) {
-      showToast('تم إلغاء تسجيل الدخول أو تعذر فتح النافذة');
+      showToast('تم إلغاء الربط السحابي أو تعذر فتح النافذة');
       throw err;
     } finally {
       setAuthBusy(false);
@@ -224,7 +217,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await signOutFirebase();
-    showToast('تم تسجيل الخروج من Firebase');
+    showToast(`تم فصل السحابة — التطبيق مستمر محلياً باسم ${username}`);
   };
 
   const handleTogglePermission = (key: keyof PermissionsState) => {
@@ -256,9 +249,16 @@ export default function App() {
     if (nextOnline) {
       if (uid && epochReady && queuedRecords.length > 0) {
         await flushQueueToFirestore(uid, activeEpoch);
+      } else if (!uid && queuedRecords.length > 0) {
+        const count = queuedRecords.length;
+        setLocalRecords((prev) => [...prev, ...queuedRecords]);
+        setQueuedRecords([]);
+        setPendingUpdates([]);
+        setLastSyncTime(nowTimeStr());
+        showToast(`تمت مزامنة ${count} تحديث معلق`);
       } else {
         setLastSyncTime(nowTimeStr());
-        showToast('عاد الاتصال بـ Firestore');
+        showToast('عاد الاتصال بالإنترنت');
       }
     } else {
       showToast('تم تفعيل وضع عدم الاتصال — التغييرات الجديدة ستُحفظ محلياً');
@@ -266,12 +266,23 @@ export default function App() {
   };
 
   const handleSyncNow = async () => {
-    if (!uid) {
-      showToast('سجّل الدخول بحساب Google أولاً');
-      return;
-    }
     if (!isOnline) {
       showToast('لا يوجد اتصال بالإنترنت — ستُرفع التغييرات عند عودته');
+      return;
+    }
+
+    if (!uid) {
+      if (queuedRecords.length > 0) {
+        const count = queuedRecords.length;
+        setLocalRecords((prev) => [...prev, ...queuedRecords]);
+        setQueuedRecords([]);
+        setPendingUpdates([]);
+        setLastSyncTime(nowTimeStr());
+        showToast(`تمت مزامنة ${count} تحديث محلي`);
+      } else {
+        setLastSyncTime(nowTimeStr());
+        showToast(`البيانات محدثة لحساب ${username}`);
+      }
       return;
     }
 
@@ -296,15 +307,11 @@ export default function App() {
   };
 
   const simulateEvent = async (section: SectionKey) => {
-    if (!uid) {
-      showToast('سجّل الدخول بحساب Google أولاً للمزامنة مع Firestore');
-      return;
-    }
     if (!permissions[section]) {
       showToast('الصلاحية لهذا القسم مرفوضة في التطبيق الأول');
       return;
     }
-    if (!epochReady) {
+    if (uid && !epochReady) {
       showToast('اضغط "رفع النسخة الأولية الآن" أولاً لإنشاء epoch في Firestore');
       return;
     }
@@ -356,18 +363,30 @@ export default function App() {
     }
 
     if (isOnline) {
-      try {
-        await pushIncrementalUpdate(uid, activeEpoch, newRec);
+      if (uid) {
+        try {
+          await pushIncrementalUpdate(uid, activeEpoch, newRec);
+          setLastSyncTime(nowTimeStr());
+          showToast(
+            section === 'calls'
+              ? 'تم إرسال مكالمة جديدة إلى Firestore'
+              : section === 'sms'
+                ? 'تم إرسال رسالة جديدة إلى Firestore'
+                : 'تم إرسال جهة اتصال جديدة إلى Firestore'
+          );
+        } catch (err) {
+          setAsyncError(err instanceof Error ? err : new Error(String(err)));
+        }
+      } else {
+        setLocalRecords((prev) => [...prev, newRec]);
         setLastSyncTime(nowTimeStr());
         showToast(
           section === 'calls'
-            ? 'تم إرسال مكالمة جديدة إلى Firestore'
+            ? 'تمت إضافة مكالمة جديدة إلى السجل'
             : section === 'sms'
-              ? 'تم إرسال رسالة جديدة إلى Firestore'
-              : 'تم إرسال جهة اتصال جديدة إلى Firestore'
+              ? 'تمت إضافة رسالة جديدة إلى السجل'
+              : 'تمت إضافة جهة اتصال جديدة إلى السجل'
         );
-      } catch (err) {
-        setAsyncError(err instanceof Error ? err : new Error(String(err)));
       }
     } else {
       setQueuedRecords((prev) => [...prev, newRec]);
@@ -375,7 +394,7 @@ export default function App() {
         ...prev,
         {
           id: newRec.id,
-          epoch: activeEpoch,
+          epoch: activeEpoch || 1,
           section,
           line: recordToLine(newRec),
           ts: Date.now(),
@@ -405,7 +424,9 @@ export default function App() {
   };
 
   const viewerEngineStatus = !uid
-    ? 'غير متصل'
+    ? isOnline
+      ? `متصل (${username}) • ${lastSyncTime}`
+      : `بلا إنترنت (${username}) • ${lastSyncTime}`
     : !epochReady
       ? 'بانتظار النسخة الأولى من الهاتف...'
       : isOnline
@@ -453,7 +474,7 @@ export default function App() {
                 className="flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                تسجيل الدخول عبر Google
+                ربط السحابة (Google)
               </button>
             ) : (
               <button
@@ -475,29 +496,23 @@ export default function App() {
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
               <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span>ربط مباشر مع Firebase</span>
+                <span>اسم مستخدم واحد</span>
                 <span aria-hidden="true">·</span>
-                <span>اسم المستخدم وكلمة المرور</span>
+                <span>بدون بريد إلكتروني أو كلمة مرور</span>
                 <span aria-hidden="true">·</span>
-                <span>Cloud Firestore</span>
-                {user && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono text-slate-700" dir="ltr">
-                      {displayUsernameOf(user)}
-                    </span>
-                  </>
-                )}
+                <span className="font-mono font-semibold text-slate-800" dir="ltr">
+                  {username}
+                </span>
               </div>
               <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl [text-wrap:balance]">
-                المزامنة المباشرة مع Firebase Firestore
+                نظام النسخ الاحتياطي المباشر
               </h1>
               <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base">
                 {user
                   ? epochReady
                     ? 'التطبيقان متصلان الآن بقاعدة Firestore الخاصة بك. أي حدث ترسله من المرسل يُحفظ في السحابة ويصل لحظياً إلى العارض.'
-                    : 'تم تسجيل الدخول بنجاح. اضغط "رفع النسخة الأولية الآن" في التطبيق الأول لإنشاء النسخة الأولى في Firestore.'
-                  : `سجّل الدخول باسم المستخدم وكلمة المرور (أو بحساب Google) للربط المباشر مع مشروع ${FIREBASE_PROJECT_INFO.projectId}.`}
+                    : 'تم الربط بنجاح. اضغط "رفع النسخة الأولية الآن" في التطبيق الأول لإنشاء النسخة الأولى في Firestore.'
+                  : `يعمل التطبيقان مباشرة باسم المستخدم الافتراضي (${username}) دون الحاجة لبريد إلكتروني أو كلمة مرور، ويمكنك ربط حساب Google اختيارياً للمزامنة السحابية.`}
               </p>
             </div>
 
@@ -593,10 +608,9 @@ export default function App() {
             <div className="grid grid-cols-1 items-start justify-items-center gap-10 lg:grid-cols-2">
               <div className={activePhoneTab === 'viewer' ? 'hidden lg:block w-full' : 'w-full'}>
                 <SourcePhone
-                  loggedIn={Boolean(user)}
+                  username={username}
+                  cloudConnected={Boolean(user)}
                   authBusy={authBusy}
-                  displayName={displayUsernameOf(user)}
-                  email={user?.email || ''}
                   permissions={permissions}
                   isOnline={isOnline}
                   pendingCount={pendingUpdates.length}
@@ -604,9 +618,9 @@ export default function App() {
                   epochReady={epochReady}
                   batteryExempt={batteryExempt}
                   syncBusy={syncBusy}
-                  onUsernameAuth={handleUsernameAuth}
+                  onUpdateUsername={handleUpdateUsername}
                   onGoogleLogin={handleGoogleLogin}
-                  onLogout={handleLogout}
+                  onDisconnectCloud={handleLogout}
                   onTogglePermission={handleTogglePermission}
                   onSyncNow={handleSyncNow}
                   onToggleBatteryExempt={() => {
@@ -618,15 +632,11 @@ export default function App() {
 
               <div className={activePhoneTab === 'source' ? 'hidden lg:block w-full' : 'w-full'}>
                 <ViewerPhone
-                  loggedIn={Boolean(user)}
-                  authBusy={authBusy}
-                  records={cloudRecords}
+                  username={username}
+                  records={activeRecords}
                   engineReady={epochReady}
                   engineStatus={viewerEngineStatus}
                   isOnline={isOnline}
-                  onUsernameAuth={handleUsernameAuth}
-                  onGoogleLogin={handleGoogleLogin}
-                  onLogout={handleLogout}
                   onNotify={showToast}
                 />
               </div>
@@ -637,10 +647,11 @@ export default function App() {
         {/* Inspector & Architecture Sections */}
         <div className="mt-14">
           <InspectorPanel
-            records={cloudRecords}
+            records={activeRecords}
             pendingUpdates={pendingUpdates}
             uid={uid}
-            epoch={activeEpoch}
+            username={username}
+            epoch={activeEpoch || 1}
             engineReady={epochReady}
             updatesCount={liveUpdateRecords.length}
             resetBusy={resetBusy}

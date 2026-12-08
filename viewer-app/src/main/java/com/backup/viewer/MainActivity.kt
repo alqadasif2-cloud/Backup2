@@ -38,17 +38,24 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun App() {
-    var loggedIn by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser != null) }
     val ctx = LocalContext.current
-    if (!loggedIn) {
-        AuthScreen { loggedIn = true }
-    } else {
-        Viewer {
-            Engine.stop()
-            Engine.wipe(ctx)
-            FirebaseAuth.getInstance().signOut()
-            loggedIn = false
-        }
+    var username by remember { mutableStateOf(AccountPrefs.getUsername(ctx)) }
+    var editingName by remember { mutableStateOf(false) }
+
+    Viewer(
+        username = username,
+        onEditUsername = { editingName = true }
+    )
+
+    if (editingName) {
+        UsernameDialog(
+            current = username,
+            onDismiss = { editingName = false },
+            onSave = { next ->
+                username = AccountPrefs.setUsername(ctx, next)
+                editingName = false
+            }
+        )
     }
 }
 
@@ -60,7 +67,7 @@ val TABS = listOf(
 )
 
 @Composable
-fun Viewer(onLogout: () -> Unit) {
+fun Viewer(username: String, onEditUsername: () -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
@@ -69,7 +76,7 @@ fun Viewer(onLogout: () -> Unit) {
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { Header(onLogout) },
+        topBar = { Header(username, onEditUsername) },
         bottomBar = {
             NavigationBar {
                 TABS.forEachIndexed { i, t ->
@@ -87,14 +94,14 @@ fun Viewer(onLogout: () -> Unit) {
 }
 
 @Composable
-fun Header(onLogout: () -> Unit) {
+fun Header(username: String, onEditUsername: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.primary, shadowElevation = 4.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("النسخ الاحتياطية", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("النسخ الاحتياطية • $username", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 Text(Engine.status, color = Color(0xCCFFFFFF), fontSize = 12.sp)
             }
-            TextButton(onClick = onLogout) { Text("خروج", color = Color.White) }
+            TextButton(onClick = onEditUsername) { Text("المستخدم", color = Color.White) }
         }
     }
 }
