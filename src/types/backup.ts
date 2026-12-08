@@ -8,6 +8,7 @@ export interface BackupRecord {
   a: string; // sms: sender/number, calls: number, contacts: name
   b: string; // sms: body, calls: cached name, contacts: number
   c: string; // calls: duration e.g. "125ث"
+  d?: string; // calls: full call details (duration, end time, number type, location, features)
 }
 
 export interface PermissionsState {
@@ -33,12 +34,65 @@ export function cleanField(x: string): string {
   return x.replace(/\r/g, ' ').replace(/\n/g, ' ').replace(/ \| /g, ' / ').trim();
 }
 
+export function parseDurationSeconds(s: string): number {
+  const n = Number(s.replace(/ث$/, '').trim());
+  return Number.isNaN(n) || n < 0 ? 0 : Math.floor(n);
+}
+
+export function formatDurationArabic(sec: number): string {
+  if (sec <= 0) return '0 ثانية';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const parts: string[] = [];
+  if (h > 0) parts.push(`${h} س`);
+  if (m > 0) parts.push(`${m} د`);
+  if (s > 0 || (h === 0 && m === 0)) parts.push(`${s} ث`);
+  return parts.join(' ');
+}
+
+export function buildCallDetails(
+  date: string,
+  kind: string,
+  durRaw: string,
+  extras?: {
+    numberType?: string;
+    features?: string[];
+    location?: string;
+    country?: string;
+  }
+): string {
+  const durSec = parseDurationSeconds(durRaw);
+  const parts: string[] = [`مدة المكالمة: ${formatDurationArabic(durSec)}`];
+
+  if (durSec > 0 && date.length >= 19) {
+    const parsed = new Date(date.replace(' ', 'T'));
+    if (!Number.isNaN(parsed.getTime())) {
+      const end = new Date(parsed.getTime() + durSec * 1000);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      parts.push(`الانتهاء: ${pad(end.getHours())}:${pad(end.getMinutes())}:${pad(end.getSeconds())}`);
+    }
+  } else if (kind === 'فائتة') {
+    parts.push('لم يتم الرد');
+  } else if (kind === 'مرفوضة') {
+    parts.push('تم رفض المكالمة');
+  }
+
+  if (extras?.numberType) parts.push(`نوع الرقم: ${extras.numberType}`);
+  if (extras?.features?.length) parts.push(...extras.features);
+  if (extras?.location) parts.push(`الموقع: ${extras.location}`);
+  if (extras?.country) parts.push(`الدولة: ${extras.country}`);
+
+  return cleanField(parts.join(' • '));
+}
+
 export function recordToLine(r: BackupRecord): string {
   if (r.section === 'sms') {
     return `${r.date} | ${r.kind} | ${cleanField(r.a)} | ${cleanField(r.b)}`;
   }
   if (r.section === 'calls') {
-    return `${r.date} | ${r.kind} | ${cleanField(r.a)} | ${cleanField(r.b)} | ${r.c}`;
+    const details = r.d?.trim() ? cleanField(r.d) : buildCallDetails(r.date, r.kind, r.c);
+    return `${r.date} | ${r.kind} | ${cleanField(r.a)} | ${cleanField(r.b)} | ${r.c} | ${details}`;
   }
   return `${cleanField(r.a)} | ${cleanField(r.b)}`;
 }
@@ -79,7 +133,15 @@ export function timeOf(date: string): string {
 export function durText(s: string): string {
   const n = Number(s.replace(/ث$/, '').trim());
   if (Number.isNaN(n)) return s;
-  return n < 60 ? `${n} ث` : `${Math.floor(n / 60)} د ${n % 60} ث`;
+  if (n <= 0) return '0 ث';
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const sec = n % 60;
+  const parts: string[] = [];
+  if (h > 0) parts.push(`${h} س`);
+  if (m > 0) parts.push(`${m} د`);
+  if (sec > 0 || (h === 0 && m === 0)) parts.push(`${sec} ث`);
+  return parts.join(' ');
 }
 
 export function kindColor(k: string): string {

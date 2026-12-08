@@ -11,6 +11,7 @@ import {
 import {
   BackupRecord,
   SectionKey,
+  buildCallDetails,
   buildTxtContent,
   dayLabel,
   durText,
@@ -59,6 +60,7 @@ export const ViewerPhone: React.FC<ViewerPhoneProps> = ({
   const [userInput, setUserInput] = useState('');
   const [passInput, setPassInput] = useState('');
   const [authError, setAuthError] = useState('');
+  const [expandedCalls, setExpandedCalls] = useState<Record<string, boolean>>({});
 
   const activeTabDef = TABS.find((t) => t.key === tab) || TABS[0];
   const query = queryByTab[tab];
@@ -95,7 +97,7 @@ export const ViewerPhone: React.FC<ViewerPhoneProps> = ({
     const q = query.trim().toLowerCase();
     if (!q) return ordered;
     return ordered.filter((r) => {
-      const searchStr = `${r.kind} ${r.a} ${r.b} ${r.c} ${r.date}`.toLowerCase();
+      const searchStr = `${r.kind} ${r.a} ${r.b} ${r.c} ${r.d || ''} ${r.date}`.toLowerCase();
       return searchStr.includes(q);
     });
   }, [records, tab, query]);
@@ -346,8 +348,16 @@ export const ViewerPhone: React.FC<ViewerPhoneProps> = ({
 
                       if (tab === 'calls') {
                         const col = kindColor(r.kind);
+                        const isExpanded = Boolean(expandedCalls[r.id]);
+                        const detailsText = r.d?.trim() || buildCallDetails(r.date, r.kind, r.c);
                         return (
-                          <div key={r.id} className="rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
+                          <div
+                            key={r.id}
+                            onClick={() =>
+                              setExpandedCalls((prev) => ({ ...prev, [r.id]: !prev[r.id] }))
+                            }
+                            className="cursor-pointer rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-slate-50/70"
+                          >
                             <div className="flex items-center gap-3">
                               <div
                                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold"
@@ -364,12 +374,15 @@ export const ViewerPhone: React.FC<ViewerPhoneProps> = ({
                                     {r.a}
                                   </p>
                                 )}
-                                <div className="mt-1">
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                   <span
                                     className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium"
                                     style={{ backgroundColor: `${col}1F`, color: col }}
                                   >
                                     {r.kind}
+                                  </span>
+                                  <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
+                                    المدة: {durText(r.c)}
                                   </span>
                                 </div>
                               </div>
@@ -377,9 +390,40 @@ export const ViewerPhone: React.FC<ViewerPhoneProps> = ({
                                 <p className="font-mono text-[11px] text-slate-500 tabular-nums" dir="ltr">
                                   {timeOf(r.date)}
                                 </p>
-                                <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">{durText(r.c)}</p>
+                                <p className="mt-1 text-[10px] font-semibold text-[#2563EB]">
+                                  {isExpanded ? 'إخفاء ▲' : 'التفاصيل ▼'}
+                                </p>
                               </div>
                             </div>
+
+                            <p className="mt-2.5 border-t border-slate-100 pt-2 text-[11px] leading-relaxed text-slate-600">
+                              {detailsText}
+                            </p>
+
+                            {isExpanded && (
+                              <div className="mt-2 space-y-1 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-700">
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-slate-500">التاريخ والوقت:</span>
+                                  <span className="font-mono tabular-nums" dir="ltr">{r.date}</span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-slate-500">نوع المكالمة:</span>
+                                  <span className="font-medium">{r.kind}</span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-slate-500">مدة المكالمة:</span>
+                                  <span className="font-medium tabular-nums">{durText(r.c)} ({r.c})</span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-slate-500">الرقم:</span>
+                                  <span className="font-mono" dir="ltr">{r.a}</span>
+                                </div>
+                                <div className="pt-1 text-slate-600">
+                                  <span className="font-medium text-slate-500">تفاصيل إضافية: </span>
+                                  {detailsText}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         );
                       }

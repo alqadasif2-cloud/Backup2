@@ -34,14 +34,15 @@ import {
   PendingUpdate,
   PermissionsState,
   SectionKey,
+  buildCallDetails,
   formatStamp,
   recordToLine,
 } from './types/backup';
 
 const SAMPLE_CALLS = [
-  { kind: 'واردة', a: '+966 55 819 0421', b: 'عبدالله الغامدي', c: '92ث' },
-  { kind: 'فائتة', a: '+966 53 402 7718', b: 'مكتب الهندسة', c: '0ث' },
-  { kind: 'صادرة', a: '+966 50 119 4502', b: 'الوالد', c: '245ث' },
+  { kind: 'واردة', a: '+966 55 819 0421', b: 'عبدالله الغامدي', c: '92ث', numberType: 'جوال', features: ['صوت HD'], location: 'الرياض', country: 'SA' },
+  { kind: 'فائتة', a: '+966 53 402 7718', b: 'مكتب الهندسة', c: '0ث', numberType: 'عمل', features: [], location: 'جدة', country: 'SA' },
+  { kind: 'صادرة', a: '+966 50 119 4502', b: 'الوالد', c: '245ث', numberType: 'جوال', features: ['مكالمة Wi-Fi'], location: 'مكة المكرمة', country: 'SA' },
 ];
 
 const SAMPLE_SMS = [
@@ -323,6 +324,12 @@ export default function App() {
         a: sample.a,
         b: sample.b,
         c: sample.c,
+        d: buildCallDetails(stamp, sample.kind, sample.c, {
+          numberType: sample.numberType,
+          features: sample.features,
+          location: sample.location,
+          country: sample.country,
+        }),
       };
     } else if (section === 'sms') {
       const sample = SAMPLE_SMS[idx % SAMPLE_SMS.length];

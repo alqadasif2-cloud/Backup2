@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,8 +27,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class Rec(val date: String, val kind: String, val a: String, val b: String, val c: String) {
-    val search: String = "$kind $a $b $c $date"
+class Rec(val date: String, val kind: String, val a: String, val b: String, val c: String, val d: String = "") {
+    val search: String = "$kind $a $b $c $d $date"
 }
 
 sealed class UiRow {
@@ -45,7 +46,10 @@ object Parser {
                 if (l.isBlank() || l.startsWith("#")) continue
                 when (s) {
                     SMS -> { val p = l.split(" | ", limit = 4); if (p.size == 4) out.add(Rec(p[0], p[1], p[2], p[3], "")) }
-                    CALLS -> { val p = l.split(" | ", limit = 5); if (p.size == 5) out.add(Rec(p[0], p[1], p[2], p[3], p[4])) }
+                    CALLS -> {
+                        val p = l.split(" | ", limit = 6)
+                        if (p.size >= 5) out.add(Rec(p[0], p[1], p[2], p[3], p[4], if (p.size >= 6) p[5] else ""))
+                    }
                     else -> { val p = l.split(" | ", limit = 2); if (p.size == 2) out.add(Rec("", "", p[0], p[1], "")) }
                 }
             }
@@ -85,7 +89,15 @@ fun timeOf(date: String): String = if (date.length >= 19) date.substring(11, 19)
 
 fun durText(s: String): String {
     val n = s.removeSuffix("ث").trim().toLongOrNull() ?: return s
-    return if (n < 60) "$n ث" else "${n / 60} د ${n % 60} ث"
+    if (n <= 0L) return "0 ث"
+    val h = n / 3600L
+    val m = (n % 3600L) / 60L
+    val sec = n % 60L
+    return buildString {
+        if (h > 0L) append("${h} س ")
+        if (m > 0L) append("${m} د ")
+        if (sec > 0L || (h == 0L && m == 0L)) append("${sec} ث")
+    }.trim()
 }
 
 @Composable
@@ -130,19 +142,53 @@ fun SmsCard(r: Rec) {
 fun CallCard(r: Rec) {
     val col = kindColor(r.kind)
     val sym = when (r.kind) { "واردة" -> "↙"; "صادرة" -> "↗"; "فائتة" -> "✕"; "مرفوضة" -> "⊘"; else -> "•" }
-    CardBox {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(sym, col)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (r.b.isBlank()) r.a else r.b, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                if (r.b.isNotBlank()) Text(r.a, fontSize = 12.sp, color = Color.Gray)
-                Spacer(Modifier.height(4.dp))
-                Chip(r.kind, col)
+    var expanded by remember { mutableStateOf(false) }
+    val summaryDetails = r.d.ifBlank { "مدة المكالمة: ${durText(r.c)} • الوقت: ${timeOf(r.date)}" }
+
+    Card(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { expanded = !expanded },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(sym, col)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (r.b.isBlank()) r.a else r.b, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    if (r.b.isNotBlank()) Text(r.a, fontSize = 12.sp, color = Color.Gray)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Chip(r.kind, col)
+                        Chip("المدة: ${durText(r.c)}", Color(0xFF475569))
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(timeOf(r.date), fontSize = 12.sp, color = Color.Gray)
+                    Text(if (expanded) "إخفاء ▲" else "التفاصيل ▼", fontSize = 11.sp, color = Color(0xFF2563EB))
+                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(timeOf(r.date), fontSize = 12.sp, color = Color.Gray)
-                Text(durText(r.c), fontSize = 12.sp, color = Color.Gray)
+            Spacer(Modifier.height(8.dp))
+            Text(summaryDetails, fontSize = 12.sp, color = Color(0xFF475569), lineHeight = 18.sp)
+            if (expanded) {
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF8FAFC))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("التاريخ والوقت: ${r.date}", fontSize = 12.sp, color = Color(0xFF334155))
+                    Text("نوع المكالمة: ${r.kind}", fontSize = 12.sp, color = Color(0xFF334155))
+                    Text("مدة المكالمة: ${durText(r.c)} (${r.c})", fontSize = 12.sp, color = Color(0xFF334155))
+                    Text("الرقم: ${r.a}", fontSize = 12.sp, color = Color(0xFF334155))
+                    if (r.d.isNotBlank()) {
+                        Text("تفاصيل إضافية: ${r.d}", fontSize = 12.sp, color = Color(0xFF334155), lineHeight = 18.sp)
+                    }
+                }
             }
         }
     }

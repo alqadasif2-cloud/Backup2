@@ -213,6 +213,7 @@ export function parseLineToRecord(section: SectionKey, line: string, id: string)
       a: p[2],
       b: p[3],
       c: p[4],
+      d: p.length >= 6 ? p.slice(5).join(' | ') : '',
     };
   }
   const p = trimmed.split(' | ');
