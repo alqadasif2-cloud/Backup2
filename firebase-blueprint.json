@@ -1,0 +1,126 @@
+{
+  "entities": {
+    "BackupMetaState": {
+      "title": "BackupMetaState",
+      "description": "Tracks the active backup epoch and chunk counts per section for a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "epoch": {
+          "type": "integer",
+          "description": "Monotonically increasing backup epoch number."
+        },
+        "parts": {
+          "type": "object",
+          "description": "Map of chunk counts for calls, sms, and contacts."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last state update."
+        }
+      },
+      "required": ["uid", "epoch", "parts", "updatedAt"]
+    },
+    "BackupFileChunk": {
+      "title": "BackupFileChunk",
+      "description": "Initial full backup text chunk for a given epoch and section.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "epoch": {
+          "type": "integer",
+          "description": "Backup epoch this chunk belongs to."
+        },
+        "section": {
+          "type": "string",
+          "enum": ["calls", "sms", "contacts"],
+          "description": "Backup section identifier."
+        },
+        "partIndex": {
+          "type": "integer",
+          "description": "Zero-based chunk index."
+        },
+        "text": {
+          "type": "string",
+          "description": "UTF-8 pipe-delimited backup lines.",
+          "maxLength": 900000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["uid", "epoch", "section", "partIndex", "text", "createdAt"]
+    },
+    "BackupUpdateLine": {
+      "title": "BackupUpdateLine",
+      "description": "Single incremental backup entry appended after initial epoch upload.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "epoch": {
+          "type": "integer",
+          "description": "Backup epoch this incremental line belongs to."
+        },
+        "section": {
+          "type": "string",
+          "enum": ["calls", "sms", "contacts"],
+          "description": "Backup section identifier."
+        },
+        "line": {
+          "type": "string",
+          "description": "Formatted pipe-delimited single record line.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "ts": {
+          "type": "integer",
+          "description": "Client event timestamp in milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["uid", "epoch", "section", "line", "ts", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}/meta/state": {
+      "schema": {
+        "$ref": "#/entities/BackupMetaState"
+      },
+      "description": "Singleton metadata state document tracking epoch and chunk counts per user."
+    },
+    "/users/{uid}/files/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/BackupFileChunk"
+      },
+      "description": "Initial backup text chunks uploaded by source-app."
+    },
+    "/users/{uid}/updates/{updateId}": {
+      "schema": {
+        "$ref": "#/entities/BackupUpdateLine"
+      },
+      "description": "Incremental backup lines streamed in real time from source-app to viewer-app."
+    }
+  }
+}

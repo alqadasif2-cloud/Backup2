@@ -1,0 +1,103 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSection(s) {
+      return s is string && (s == 'calls' || s == 'sms' || s == 'contacts');
+    }
+
+    function isValidPartsMap(parts) {
+      return parts is map
+        && parts.keys().hasAll(['calls', 'sms', 'contacts'])
+        && parts.keys().hasOnly(['calls', 'sms', 'contacts'])
+        && parts.calls is int && parts.calls >= 0 && parts.calls <= 50
+        && parts.sms is int && parts.sms >= 0 && parts.sms <= 50
+        && parts.contacts is int && parts.contacts >= 0 && parts.contacts <= 50;
+    }
+
+    function isValidMetaState(data, uid) {
+      return data.keys().hasAll(['uid', 'epoch', 'parts', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'epoch', 'parts', 'updatedAt'])
+        && data.uid is string && data.uid.size() <= 128 && data.uid == request.auth.uid && data.uid == uid
+        && data.epoch is int && data.epoch >= 1 && data.epoch <= 1000000
+        && isValidPartsMap(data.parts)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidFileChunk(data, uid) {
+      return data.keys().hasAll(['uid', 'epoch', 'section', 'partIndex', 'text', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'epoch', 'section', 'partIndex', 'text', 'createdAt'])
+        && data.uid is string && data.uid.size() <= 128 && data.uid == request.auth.uid && data.uid == uid
+        && data.epoch is int && data.epoch >= 1 && data.epoch <= 1000000
+        && isValidSection(data.section)
+        && data.partIndex is int && data.partIndex >= 0 && data.partIndex <= 50
+        && data.text is string && data.text.size() <= 900000
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidUpdateLine(data, uid) {
+      return data.keys().hasAll(['uid', 'epoch', 'section', 'line', 'ts', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'epoch', 'section', 'line', 'ts', 'createdAt'])
+        && data.uid is string && data.uid.size() <= 128 && data.uid == request.auth.uid && data.uid == uid
+        && data.epoch is int && data.epoch >= 1 && data.epoch <= 1000000
+        && isValidSection(data.section)
+        && data.line is string && data.line.size() >= 1 && data.line.size() <= 4096
+        && data.ts is int && data.ts >= 0
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    match /users/{uid}/meta/state {
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list: if false;
+      allow create: if isOwner(uid) && isValidId(uid) && isValidMetaState(incoming(), uid);
+      allow update: if isOwner(uid) && isValidId(uid)
+        && isValidMetaState(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['epoch', 'parts', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidId(uid);
+    }
+
+    match /users/{uid}/files/{fileId} {
+      allow get: if isOwner(uid) && isValidId(uid) && isValidId(fileId);
+      allow list: if isOwner(uid) && existing().uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidId(uid) && isValidId(fileId)
+        && isValidFileChunk(incoming(), uid);
+      allow update: if false;
+      allow delete: if isOwner(uid) && isValidId(uid) && isValidId(fileId);
+    }
+
+    match /users/{uid}/updates/{updateId} {
+      allow get: if isOwner(uid) && isValidId(uid) && isValidId(updateId);
+      allow list: if isOwner(uid) && existing().uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidId(uid) && isValidId(updateId)
+        && isValidUpdateLine(incoming(), uid);
+      allow update: if false;
+      allow delete: if isOwner(uid) && isValidId(uid) && isValidId(updateId);
+    }
+  }
+}
