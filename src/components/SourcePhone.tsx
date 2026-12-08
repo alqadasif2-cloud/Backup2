@@ -80,7 +80,7 @@ export const SourcePhone: React.FC<SourcePhoneProps> = ({
     <div className="flex flex-col items-center">
       <div className="mb-3 flex w-full max-w-[348px] items-center justify-between px-1">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">التطبيق الأول: المرسل</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">التطبيق 1 (المرسل)</h3>
           <p className="font-mono text-xs text-slate-500" dir="ltr">
             com.backup.source
           </p>
@@ -90,7 +90,7 @@ export const SourcePhone: React.FC<SourcePhoneProps> = ({
 
       {/* Android Device Frame */}
       <div className="w-full max-w-[348px] rounded-[34px] border-[6px] border-slate-900 bg-slate-900 p-1.5 shadow-xl">
-        <div className="relative flex h-[640px] flex-col overflow-hidden rounded-[26px] bg-[#F8FAFC]">
+        <div className="relative flex h-[640px] flex-col overflow-hidden rounded-[26px] bg-white">
           {/* Android Status Bar */}
           <div className="flex h-7 shrink-0 items-center justify-between bg-slate-900 px-4 text-[11px] text-white/90">
             <span className="tabular-nums font-medium" dir="ltr">
@@ -108,13 +108,14 @@ export const SourcePhone: React.FC<SourcePhoneProps> = ({
             <div className="mb-4 border-b border-slate-200 pb-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-xs text-slate-500">اسم المستخدم المحفوظ</p>
-                  {!editingName ? (
-                    <h4 className="truncate font-display text-base font-bold text-slate-900">
-                      <span dir="ltr">{username}</span>
-                    </h4>
-                  ) : (
-                    <div className="mt-1 flex items-center gap-1.5">
+                  <h4 className="font-display text-xl font-bold text-slate-900" dir="ltr">
+                    backup
+                  </h4>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    اسم المستخدم: <span className="font-semibold text-slate-800" dir="ltr">{username}</span>
+                  </p>
+                  {editingName && (
+                    <div className="mt-1.5 flex items-center gap-1.5">
                       <input
                         type="text"
                         dir="ltr"

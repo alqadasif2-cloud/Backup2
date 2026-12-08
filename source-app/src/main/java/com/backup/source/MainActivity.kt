@@ -10,16 +10,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.delay
@@ -29,7 +35,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme { Surface(Modifier.fillMaxSize()) { App() } }
+                MaterialTheme(
+                    colorScheme = lightColorScheme(
+                        primary = Color(0xFF2563EB),
+                        onPrimary = Color.White,
+                        background = Color.White,
+                        surface = Color.White
+                    )
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = Color.White) { App() }
+                }
             }
         }
     }
@@ -96,18 +111,66 @@ fun Home(username: String, onEditUsername: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("النسخ الاحتياطي", style = MaterialTheme.typography.headlineMedium)
-        Text("اسم المستخدم: $username")
-        Text(perms)
-        Text(syncInfo)
-        Text("التطبيق يعمل في الخلفية ويرسل أي رسالة أو مكالمة أو جهة اتصال جديدة. عند انقطاع الإنترنت يحتفظ بالتغييرات ويرفعها لاحقاً.")
-        Button(onClick = { startAll(ctx) }) { Text("مزامنة الآن") }
-        OutlinedButton(onClick = onEditUsername) { Text("تعديل اسم المستخدم") }
-        OutlinedButton(onClick = {
-            try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
-        }) { Text("استثناء من توفير البطارية (يُنصح به)") }
+        Text(
+            "backup",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF0F172A)
+        )
+        Text(
+            "اسم المستخدم: $username",
+            fontSize = 14.sp,
+            color = Color(0xFF475569)
+        )
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("الصلاحيات", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFF0F172A))
+                Text(perms, fontSize = 13.sp, color = Color(0xFF334155), lineHeight = 20.sp)
+            }
+        }
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("حالة المزامنة", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFF0F172A))
+                Text(syncInfo, fontSize = 13.sp, color = Color(0xFF334155), lineHeight = 20.sp)
+                Text(
+                    "التطبيق يعمل في الخلفية ويرسل أي رسالة أو مكالمة أو جهة اتصال جديدة. عند انقطاع الإنترنت يحتفظ بالتغييرات ويرفعها لاحقاً.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF64748B),
+                    lineHeight = 18.sp
+                )
+            }
+        }
+        Button(onClick = { startAll(ctx) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Text("مزامنة الآن")
+        }
+        OutlinedButton(onClick = onEditUsername, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Text("تعديل اسم المستخدم")
+        }
+        OutlinedButton(
+            onClick = {
+                try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("استثناء من توفير البطارية (يُنصح به)")
+        }
     }
 }

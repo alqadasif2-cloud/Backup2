@@ -119,7 +119,7 @@ export const ViewerPhone: React.FC<ViewerPhoneProps> = ({
     <div className="flex flex-col items-center">
       <div className="mb-3 flex w-full max-w-[348px] items-center justify-between px-1">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">التطبيق الثاني: العارض</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">التطبيق 2 (العارض)</h3>
           <p className="font-mono text-xs text-slate-500" dir="ltr">
             com.backup.viewer
           </p>
